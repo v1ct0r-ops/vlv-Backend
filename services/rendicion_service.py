@@ -8,6 +8,8 @@ from core.timezone import CHILE_TZ
 from models.producto import Producto
 from models.movimiento import MovimientoInventario, TipoMovimiento
 from models.rendicion import Rendicion, RendicionVenta, RendicionAjuste, TipoAjuste
+from models.usuario import Usuario
+from core.roles import Rol
 from schemas.rendicion import RendicionCreate
 
 
@@ -23,8 +25,19 @@ class RendicionService:
         empresa_id lo impone el usuario autenticado (multi-tenant).
         """
         try:
+            # Enlace best-effort a la cuenta del chofer: si en la empresa existe
+            # un usuario con rol chofer cuyo nombre coincide, se guarda su id.
+            # Si no matchea (nombre libre sin cuenta), chofer_id queda NULL y el
+            # string chofer sigue siendo la referencia.
+            cuenta_chofer = self.db.query(Usuario).filter(
+                Usuario.empresa_id == empresa_id,
+                Usuario.rol == Rol.CHOFER,
+                Usuario.nombre == chofer,
+            ).first()
+
             rendicion = Rendicion(
                 chofer=chofer,
+                chofer_id=cuenta_chofer.id if cuenta_chofer else None,
                 bencina=Decimal(datos.bencina),
                 comision_pagada=datos.comision_pagada,
                 observaciones=datos.observaciones,

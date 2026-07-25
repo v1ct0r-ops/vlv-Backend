@@ -11,7 +11,10 @@ class Rendicion(Base):
     __tablename__ = "rendiciones"
 
     id = Column(Integer, primary_key=True, index=True)
-    chofer = Column(String(100), nullable=False, index=True)
+    chofer = Column(String(100), nullable=False, index=True)  # nombre libre, se conserva para display/back-compat
+    # Enlace opcional a la cuenta de usuario chofer (misma empresa). Nullable:
+    # rendiciones viejas (o de un nombre sin cuenta) quedan con chofer_id NULL.
+    chofer_id = Column(Integer, ForeignKey("usuarios.id"), nullable=True, index=True)
     fecha = Column(DateTime(timezone=True), default=ahora_utc)
     bencina = Column(Numeric(12,2), nullable=False, default=0) # un solo campo, se descuenta del efectivo a rendir
     total_ventas = Column(Numeric(12,2), nullable=False, default=0)

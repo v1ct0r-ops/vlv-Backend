@@ -2,7 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from core.database import Base, engine, SessionLocal
 from core.seed import seed_productos, seed_empresa_admin
-from core.migrate import migrate_add_empresa_id
+from core.migrate import migrate_add_empresa_id, migrate_add_chofer_id
 from core.limiter import limiter
 from fastapi.middleware.cors import  CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
@@ -39,7 +39,7 @@ async def excepcion_no_manejada(request: Request, exc: Exception):
         raise exc
     return JSONResponse(status_code=500, content={"detail": "Error interno del servidor"})
 
-# Crear tablas (automático)
+
 Base.metadata.create_all(bind=engine)
 
 # Orden importante:
@@ -49,6 +49,7 @@ Base.metadata.create_all(bind=engine)
 with SessionLocal() as db:
     empresa = seed_empresa_admin(db)
     migrate_add_empresa_id(db, empresa.id)
+    migrate_add_chofer_id(db)
     seed_productos(db, empresa.id)
 
 # Incluir routers
