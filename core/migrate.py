@@ -60,6 +60,29 @@ def migrate_add_empresa_id(db: Session, empresa_id: int) -> None:
     _migrar_fechas_a_timestamptz(db)
 
 
+def migrate_add_chofer_id(db: Session) -> None:
+    """Agrega rendiciones.chofer_id (FK a usuarios) si aún no existe.
+
+    Nullable a propósito: el `chofer` era (y sigue siendo) un string libre; las
+    rendiciones previas no tienen una cuenta asociada, así que quedan con
+    chofer_id NULL. No hacemos backfill automático porque el nombre libre no
+    siempre matchea de forma única una cuenta de usuario. Idempotente."""
+    if _tiene_columna(db, "rendiciones", "chofer_id"):
+        return
+
+    dialecto = db.get_bind().dialect.name
+    db.execute(text("ALTER TABLE rendiciones ADD COLUMN chofer_id INTEGER"))
+    if dialecto == "postgresql":
+        # sqlite no soporta ADD CONSTRAINT por ALTER; ahí la FK se declara al
+        # crear la tabla fresca desde el modelo. En postgres la agregamos aquí.
+        db.execute(text(
+            "ALTER TABLE rendiciones ADD CONSTRAINT fk_rendiciones_chofer "
+            "FOREIGN KEY (chofer_id) REFERENCES usuarios(id)"
+        ))
+    db.commit()
+    print(" Migración: rendiciones.chofer_id agregada (FK usuarios, nullable).")
+
+
 # (tabla, columna) que guardan fechas y deben ser timestamptz (UTC en BD).
 _COLUMNAS_FECHA = [
     ("movimientos_inventarios", "fecha"),
