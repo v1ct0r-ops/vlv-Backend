@@ -1,3 +1,5 @@
+from typing import Optional
+
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from core.roles import Rol, ROLES_VALIDOS
@@ -28,6 +30,33 @@ class UsuarioCreate(UsuarioBase):
     password: str = Field(min_length=8, max_length=72)  # bcrypt trunca sobre 72 bytes
     # empresa_id la fija el backend (usuario autenticado que crea), no el cliente,
     # para que nadie cree usuarios en una empresa ajena. Por eso no va aquí.
+
+
+class UsuarioUpdate(BaseModel):
+    """Edición parcial (PATCH): todo opcional, solo se toca lo que llega.
+
+    No incluye email ni empresa_id: el email es la identidad dentro del tenant
+    (cambiarlo rompería el login) y empresa_id nunca se mueve entre tenants.
+    Para la contraseña hay endpoint aparte (PasswordUpdate)."""
+    nombre: Optional[str] = Field(default=None, min_length=3, max_length=120)
+    rol: Optional[str] = None
+    activo: Optional[bool] = None
+
+    @field_validator("rol")
+    @classmethod
+    def rol_valido(cls, v: Optional[str]) -> Optional[str]:
+        # Solo validamos si vino un rol; None significa "no cambiar".
+        if v is not None and v not in ROLES_VALIDOS:
+            raise ValueError(
+                f"Rol inválido: {v!r}. Debe ser uno de {sorted(ROLES_VALIDOS)}"
+            )
+        return v
+
+
+class PasswordUpdate(BaseModel):
+    """Reseteo de contraseña por el admin. Solo la clave nueva en claro; se
+    hashea en el service y nunca se persiste tal cual."""
+    password: str = Field(min_length=8, max_length=72)  # bcrypt trunca sobre 72 bytes
 
 
 class UsuarioRead(UsuarioBase):
