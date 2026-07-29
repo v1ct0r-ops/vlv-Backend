@@ -26,6 +26,19 @@ COMISION_POR_FORMATO = {
     FormatoGas.GALON_GRUA: 1500,
 }
 
+# solo estos formatos manejan vales de gas (se paga el galon con un vale)
+FORMATOS_CON_VALE = frozenset({FormatoGas.GALON_11, FormatoGas.GALON_15, FormatoGas.GALON_45})
+
+# descuento al sueldo del chofer por cada vale usado, segun formato.
+# Referencia inicial para el seed; editable por empresa via PUT /productos/{id}.
+DESCUENTO_VALE_POR_FORMATO = {
+    FormatoGas.GALON_5: 0,
+    FormatoGas.GALON_11: 700,
+    FormatoGas.GALON_15: 500,
+    FormatoGas.GALON_45: 1000,
+    FormatoGas.GALON_GRUA: 0,
+}
+
 class ProductoBase(BaseModel):
     nombre: str = Field(min_length=3, max_length=50)
     formato: FormatoGas
@@ -46,6 +59,7 @@ class ProductoUpdate(BaseModel):
     precio_venta: float | None = Field(default=None, gt=0)
     stock_actual: int | None = Field(default=None, ge=0)
     comision_unitaria: float | None = Field(default=None, ge=0)
+    descuento_vale: float | None = Field(default=None, ge=0)  # descuento al sueldo por vale (solo 11/15/45)
 
 # Vista completa: admin y operador. Expone costo y margen.
 class ProductoRead(ProductoBase):
@@ -56,6 +70,7 @@ class ProductoRead(ProductoBase):
     stock_actual: int
     kg_por_unidad: int
     comision_unitaria: float
+    descuento_vale: float
     empresa_id: int
 
     class Config:
