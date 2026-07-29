@@ -2,7 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from core.database import Base, engine, SessionLocal
 from core.seed import seed_productos, seed_empresa_admin
-from core.migrate import migrate_add_empresa_id, migrate_add_chofer_id
+from core.migrate import migrate_add_empresa_id, migrate_add_chofer_id, migrate_add_columnas_vales
 from core.limiter import limiter
 from fastapi.middleware.cors import  CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
@@ -50,6 +50,7 @@ with SessionLocal() as db:
     empresa = seed_empresa_admin(db)
     migrate_add_empresa_id(db, empresa.id)
     migrate_add_chofer_id(db)
+    migrate_add_columnas_vales(db)
     seed_productos(db, empresa.id)
 
 # Incluir routers

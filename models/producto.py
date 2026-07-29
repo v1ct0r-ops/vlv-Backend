@@ -18,6 +18,9 @@ class Producto(Base):
     stock_actual = Column(Integer, nullable = False, default =0)
     kg_por_unidad = Column(Integer, nullable = False) # kilos por unidad segun formato (gruas = 15)
     comision_unitaria = Column(Numeric(10,2), nullable = False, default = 0) # comision del chofer por unidad vendida
+    # descuento al sueldo del chofer por cada vale de gas de este formato.
+    # Configurable por empresa (lo pacta el admin); solo 11/15/45 lo usan, el resto queda en 0.
+    descuento_vale = Column(Numeric(10,2), nullable = False, default = 0)
     empresa_id = Column(Integer, ForeignKey("empresas.id"), nullable=False, index=True)  # tenant
 
     # cada formato existe una vez POR empresa: "5kg" puede estar en dos tenants distintos

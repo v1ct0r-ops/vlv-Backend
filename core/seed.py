@@ -2,7 +2,7 @@ from sqlalchemy.orm import Session
 from models.producto import Producto
 from models.empresa import Empresa
 from models.usuario import Usuario
-from schemas.producto import FormatoGas, KG_POR_FORMATO, COMISION_POR_FORMATO
+from schemas.producto import FormatoGas, KG_POR_FORMATO, COMISION_POR_FORMATO, DESCUENTO_VALE_POR_FORMATO
 from core.security import hash_password
 from config import settings
 
@@ -40,6 +40,7 @@ def seed_productos(db: Session, empresa_id: int | None = None):
                 stock_actual=0,
                 kg_por_unidad=KG_POR_FORMATO[formato],
                 comision_unitaria=COMISION_POR_FORMATO[formato],
+                descuento_vale=DESCUENTO_VALE_POR_FORMATO[formato],
                 empresa_id=empresa_id,
             ))
     db.commit()

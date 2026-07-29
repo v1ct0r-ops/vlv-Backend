@@ -7,10 +7,14 @@ from core.timezone import CHILE_TZ
 
 from models.producto import Producto
 from models.movimiento import MovimientoInventario, TipoMovimiento
-from models.rendicion import Rendicion, RendicionVenta, RendicionAjuste, TipoAjuste
+from models.rendicion import Rendicion, RendicionVenta, RendicionAjuste, RendicionVale, TipoAjuste
 from models.usuario import Usuario
 from core.roles import Rol
+from schemas.producto import FORMATOS_CON_VALE
 from schemas.rendicion import RendicionCreate
+
+# formatos que admiten vale, como strings (los guardados en Producto.formato)
+_FORMATOS_VALE_STR = frozenset(f.value for f in FORMATOS_CON_VALE)
 
 
 class RendicionService:
@@ -116,8 +120,50 @@ class RendicionService:
                 ))
                 total_descuentos += Decimal(descuento.monto)
 
-            # efectivo a rendir: si pago la comision hoy, tambien se descuenta
-            efectivo = total_ventas - total_tarjetas - Decimal(datos.bencina) - total_descuentos
+            # Vales de gas: cada vale paga un galon de ese formato al precio_venta
+            # vigente (se resta del efectivo, como una tarjeta) y aplica un descuento
+            # al sueldo del chofer (baja la comision). Snapshots de precio/descuento.
+            total_vales = Decimal(0)
+            total_descuento_vales = Decimal(0)
+            for vale in datos.vales:
+                producto = self.db.query(Producto).filter(
+                    Producto.id == vale.producto_id,
+                    Producto.empresa_id == empresa_id,
+                ).first()
+                if not producto:
+                    raise ValueError(f"Producto {vale.producto_id} no encontrado")
+                if producto.formato not in _FORMATOS_VALE_STR:
+                    raise ValueError(
+                        f"El formato {producto.formato} no admite vales. "
+                        f"Solo se aceptan vales de: {', '.join(sorted(_FORMATOS_VALE_STR))}."
+                    )
+
+                precio = Decimal(str(producto.precio_venta))
+                descuento_unitario = Decimal(str(producto.descuento_vale))
+                monto = precio * vale.cantidad
+                descuento_total = descuento_unitario * vale.cantidad
+
+                self.db.add(RendicionVale(
+                    rendicion_id=rendicion.id,
+                    producto_id=producto.id,
+                    cantidad=vale.cantidad,
+                    precio_unitario=precio,
+                    monto=monto,
+                    descuento_unitario=descuento_unitario,
+                    descuento_total=descuento_total,
+                ))
+                total_vales += monto
+                total_descuento_vales += descuento_total
+
+            # comision neta: los vales descuentan del sueldo. Nunca baja de 0.
+            total_comision = max(total_comision - total_descuento_vales, Decimal(0))
+
+            # efectivo a rendir: los vales se restan como medio de pago (igual que
+            # las tarjetas). Si la comision se paga hoy, tambien se descuenta el neto.
+            efectivo = (
+                total_ventas - total_tarjetas - Decimal(datos.bencina)
+                - total_descuentos - total_vales
+            )
             if datos.comision_pagada:
                 efectivo -= total_comision
 
@@ -125,6 +171,8 @@ class RendicionService:
             rendicion.total_kg = total_kg
             rendicion.total_tarjetas = total_tarjetas
             rendicion.total_descuentos = total_descuentos
+            rendicion.total_vales = total_vales
+            rendicion.total_descuento_vales = total_descuento_vales
             rendicion.total_comision = total_comision
             rendicion.efectivo_a_rendir = efectivo
 
@@ -176,6 +224,9 @@ class RendicionService:
         ajustes = self.db.query(RendicionAjuste).filter(
             RendicionAjuste.rendicion_id == rendicion.id
         ).all()
+        vales = self.db.query(RendicionVale).filter(
+            RendicionVale.rendicion_id == rendicion.id
+        ).all()
 
         ventas_formateadas = []
         for venta in ventas:
@@ -202,6 +253,21 @@ class RendicionService:
             for a in ajustes if a.tipo == TipoAjuste.DESCUENTO.value
         ]
 
+        vales_formateados = []
+        for vale in vales:
+            producto = self.db.query(Producto).filter(
+                Producto.id == vale.producto_id,
+                Producto.empresa_id == rendicion.empresa_id,
+            ).first()
+            vales_formateados.append({
+                "formato": producto.formato if producto else "-",
+                "cantidad": vale.cantidad,
+                "precio_unitario": int(vale.precio_unitario),
+                "monto": int(vale.monto),
+                "descuento_unitario": int(vale.descuento_unitario),
+                "descuento_total": int(vale.descuento_total),
+            })
+
         return {
             "id": rendicion.id,
             "chofer": rendicion.chofer,
@@ -209,11 +275,14 @@ class RendicionService:
             "ventas": ventas_formateadas,
             "tarjetas": tarjetas,
             "descuentos": descuentos,
+            "vales": vales_formateados,
             "bencina": int(rendicion.bencina),
             "total_ventas": int(rendicion.total_ventas),
             "total_kg": rendicion.total_kg,
             "total_tarjetas": int(rendicion.total_tarjetas),
             "total_descuentos": int(rendicion.total_descuentos),
+            "total_vales": int(rendicion.total_vales),
+            "total_descuento_vales": int(rendicion.total_descuento_vales),
             "total_comision": int(rendicion.total_comision),
             "comision_pagada": rendicion.comision_pagada,
             "efectivo_a_rendir": int(rendicion.efectivo_a_rendir),

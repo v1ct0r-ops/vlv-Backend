@@ -168,6 +168,107 @@ def test_historial_por_chofer_paginado_de_10(client):
     assert len(todas["items"]) == 10
 
 
+#  Vales de gas 
+# seed: precio_venta 11=17000 15=23000 45=68000; comision 11=1500 15=1600 45=3500;
+# descuento_vale 11=700 15=500 45=1000.
+
+def _rendicion_con_vales(client, ids, comision_pagada=True):
+    return client.post(f"/rendiciones/chofer/{CHOFER}", json={
+        "ventas": [
+            {"producto_id": ids["11kg"], "cantidad": 5, "precio_unitario": 17000},
+            {"producto_id": ids["15kg"], "cantidad": 4, "precio_unitario": 23000},
+            {"producto_id": ids["45kg"], "cantidad": 2, "precio_unitario": 68000},
+        ],
+        "vales": [
+            {"producto_id": ids["11kg"], "cantidad": 3},
+            {"producto_id": ids["15kg"], "cantidad": 2},
+            {"producto_id": ids["45kg"], "cantidad": 1},
+        ],
+        "comision_pagada": comision_pagada,
+    })
+
+
+def test_rendicion_con_vales_comision_pagada(client):
+    ids = cargar_stock(client, STOCK_INICIAL)
+    r = _rendicion_con_vales(client, ids, comision_pagada=True).json()
+
+    total_ventas = 5*17000 + 4*23000 + 2*68000                # 313.000
+    total_vales = 3*17000 + 2*23000 + 1*68000                 # 165.000 (precio_venta del seed)
+    total_descuento_vales = 3*700 + 2*500 + 1*1000            # 4.100
+    comision_bruta = 5*1500 + 4*1600 + 2*3500                 # 20.900
+    comision_neta = comision_bruta - total_descuento_vales    # 16.800
+
+    assert r["total_ventas"] == total_ventas == 313000
+    assert r["total_vales"] == total_vales == 165000
+    assert r["total_descuento_vales"] == total_descuento_vales == 4100
+    assert r["total_comision"] == comision_neta == 16800      # guarda el NETO
+
+    # vale usa precio_venta vigente, no el precio_unitario de la venta
+    vale_11 = next(v for v in r["vales"] if v["formato"] == "11kg")
+    assert vale_11["precio_unitario"] == 17000
+    assert vale_11["monto"] == 3*17000
+    assert vale_11["descuento_unitario"] == 700
+    assert vale_11["descuento_total"] == 2100
+
+    # efectivo: vales restan como medio de pago; comision neta pagada hoy tambien
+    esperado = total_ventas - total_vales - comision_neta
+    assert r["efectivo_a_rendir"] == esperado == 131200
+
+
+def test_rendicion_con_vales_comision_retenida(client):
+    ids = cargar_stock(client, STOCK_INICIAL)
+    r = _rendicion_con_vales(client, ids, comision_pagada=False).json()
+
+    # comision retenida: no se descuenta del efectivo, pero los vales si
+    assert r["efectivo_a_rendir"] == 313000 - 165000 == 148000
+    assert r["total_comision"] == 16800
+
+
+def test_descuento_vale_no_deja_comision_negativa(client):
+    # descuento por vales mayor que la comision -> neto queda en 0
+    ids = cargar_stock(client, {"45kg": 5})
+    r = client.post(f"/rendiciones/chofer/{CHOFER}", json={
+        "ventas": [{"producto_id": ids["45kg"], "cantidad": 1, "precio_unitario": 68000}],
+        "vales": [{"producto_id": ids["45kg"], "cantidad": 10}],  # 10 * 1000 = 10.000 > comision 3.500
+        "comision_pagada": True,
+    }).json()
+
+    assert r["total_descuento_vales"] == 10000
+    assert r["total_comision"] == 0
+
+
+def test_rendicion_rechaza_vale_formato_no_permitido(client):
+    ids = cargar_stock(client, {"5kg": 10})
+    respuesta = client.post(f"/rendiciones/chofer/{CHOFER}", json={
+        "ventas": [{"producto_id": ids["5kg"], "cantidad": 1, "precio_unitario": 8000}],
+        "vales": [{"producto_id": ids["5kg"], "cantidad": 1}],  # 5kg no admite vales
+        "comision_pagada": False,
+    })
+    assert respuesta.status_code == 400
+    assert "no admite vales" in respuesta.json()["detail"]
+
+
+def test_descuento_vale_configurable_por_admin(client):
+    productos = {p["formato"]: p for p in client.get("/productos/").json()}
+    # el seed carga la referencia inicial
+    assert productos["11kg"]["descuento_vale"] == 700
+    assert productos["5kg"]["descuento_vale"] == 0
+
+    # admin lo modifica (el frontend puede mandar otro monto)
+    pid = productos["11kg"]["id"]
+    actualizado = client.put(f"/productos/{pid}", json={"descuento_vale": 900}).json()
+    assert actualizado["descuento_vale"] == 900
+
+    # el nuevo monto se aplica en la rendicion
+    ids = cargar_stock(client, {"11kg": 10})
+    r = client.post(f"/rendiciones/chofer/{CHOFER}", json={
+        "ventas": [{"producto_id": ids["11kg"], "cantidad": 1, "precio_unitario": 17000}],
+        "vales": [{"producto_id": ids["11kg"], "cantidad": 2}],
+        "comision_pagada": False,
+    }).json()
+    assert r["total_descuento_vales"] == 2*900 == 1800
+
+
 def test_pdf_rendicion(client):
     ids = cargar_stock(client, STOCK_INICIAL)
     rendicion = rendicion_completa(client, ids).json()
@@ -177,6 +278,15 @@ def test_pdf_rendicion(client):
     assert respuesta.headers["content-type"] == "application/pdf"
     assert respuesta.content.startswith(b"%PDF")
     assert "rendicion_" in respuesta.headers["content-disposition"]
+
+
+def test_pdf_rendicion_con_vales(client):
+    ids = cargar_stock(client, STOCK_INICIAL)
+    rendicion = _rendicion_con_vales(client, ids).json()
+
+    respuesta = client.get(f"/rendiciones/{rendicion['id']}/pdf")
+    assert respuesta.status_code == 200
+    assert respuesta.content.startswith(b"%PDF")
 
 
 def test_pdf_rendicion_inexistente(client):
