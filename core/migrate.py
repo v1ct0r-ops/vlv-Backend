@@ -83,6 +83,35 @@ def migrate_add_chofer_id(db: Session) -> None:
     print(" Migración: rendiciones.chofer_id agregada (FK usuarios, nullable).")
 
 
+def migrate_add_columnas_vales(db: Session) -> None:
+    """Agrega las columnas nuevas de vales de gas si faltan.
+
+    create_all() ya crea la tabla nueva rendiciones_vales, pero NO altera tablas
+    existentes: por eso estas columnas se agregan a mano. Idempotente; default 0
+    para que las filas viejas queden consistentes.
+
+    - productos.descuento_vale
+    - rendiciones.total_vales
+    - rendiciones.total_descuento_vales
+    """
+    columnas = [
+        ("productos", "descuento_vale"),
+        ("rendiciones", "total_vales"),
+        ("rendiciones", "total_descuento_vales"),
+    ]
+    hubo_cambios = False
+    for tabla, columna in columnas:
+        if _tiene_columna(db, tabla, columna):
+            continue
+        db.execute(text(
+            f"ALTER TABLE {tabla} ADD COLUMN {columna} NUMERIC(12,2) NOT NULL DEFAULT 0"
+        ))
+        hubo_cambios = True
+        print(f" Migración: {tabla}.{columna} agregada (default 0).")
+    if hubo_cambios:
+        db.commit()
+
+
 # (tabla, columna) que guardan fechas y deben ser timestamptz (UTC en BD).
 _COLUMNAS_FECHA = [
     ("movimientos_inventarios", "fecha"),

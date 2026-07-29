@@ -170,6 +170,33 @@ def generar_pdf_rendicion(rendicion: dict) -> bytes:
         elementos.append(tabla)
         elementos.append(Spacer(1, 4 * mm))
 
+    # Vales de gas
+    if rendicion["vales"]:
+        elementos.append(Paragraph("Vales de gas", estilos["Seccion"]))
+        data = [["Formato", "Cantidad", "Precio unit.", "Monto", "Desc. unit.", "Desc. sueldo"]]
+        for vale in rendicion["vales"]:
+            data.append([
+                vale["formato"],
+                str(vale["cantidad"]),
+                _formatear_peso(vale["precio_unitario"]),
+                _formatear_peso(vale["monto"]),
+                _formatear_peso(vale["descuento_unitario"]),
+                _formatear_peso(vale["descuento_total"]),
+            ])
+        data.append([
+            "TOTAL", "", "",
+            _formatear_peso(rendicion["total_vales"]),
+            "",
+            _formatear_peso(rendicion["total_descuento_vales"]),
+        ])
+        tabla = _tabla_base(data, [33 * mm, 22 * mm, 28 * mm, 30 * mm, 26 * mm, 34 * mm])
+        tabla.setStyle(TableStyle([
+            ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+            ("LINEABOVE", (0, -1), (-1, -1), 0.75, COLOR_PRIMARIO),
+        ]))
+        elementos.append(tabla)
+        elementos.append(Spacer(1, 4 * mm))
+
     # Resumen final
     elementos.append(Paragraph("Resumen", estilos["Seccion"]))
     comision_texto = "PAGADA (descontada del efectivo)" if rendicion["comision_pagada"] else "RETENIDA"
@@ -178,9 +205,15 @@ def generar_pdf_rendicion(rendicion: dict) -> bytes:
         ("(-) Tarjetas", _formatear_peso(rendicion["total_tarjetas"])),
         ("(-) Bencina", _formatear_peso(rendicion["bencina"])),
         ("(-) Descuentos", _formatear_peso(rendicion["total_descuentos"])),
-        (f"Comisión chofer [{comision_texto}]", _formatear_peso(rendicion["total_comision"])),
-        ("EFECTIVO A RENDIR", _formatear_peso(rendicion["efectivo_a_rendir"])),
     ]
+    if rendicion["vales"]:
+        filas.append(("(-) Vales de gas", _formatear_peso(rendicion["total_vales"])))
+    # la comision ya viene neta de vales; se aclara cuando hubo descuento por vales
+    etiqueta_comision = "Comisión chofer"
+    if rendicion["total_descuento_vales"]:
+        etiqueta_comision += " (neta de vales)"
+    filas.append((f"{etiqueta_comision} [{comision_texto}]", _formatear_peso(rendicion["total_comision"])))
+    filas.append(("EFECTIVO A RENDIR", _formatear_peso(rendicion["efectivo_a_rendir"])))
     elementos.append(_tabla_totales(filas, destacado="EFECTIVO A RENDIR"))
 
     if rendicion["observaciones"]:
