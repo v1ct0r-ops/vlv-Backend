@@ -14,7 +14,12 @@ import models.ingreso_factura
 import models.rendicion
 import models.empresa
 import models.usuario
-from routers import productos, movimientos, inventario, rendiciones, auth, usuarios
+import models.revendedor
+import models.venta_revendedor
+from routers import (
+    productos, movimientos, inventario, rendiciones, auth, usuarios,
+    revendedores, ventas_revendedor,
+)
 
 # Configuración
 app = FastAPI(title="Inventario de gas")
@@ -60,6 +65,8 @@ app.include_router(productos.router)
 app.include_router(movimientos.router)
 app.include_router(inventario.router)
 app.include_router(rendiciones.router)
+app.include_router(revendedores.router)
+app.include_router(ventas_revendedor.router)
 
 @app.get("/", tags=["Home"])
 def home():
