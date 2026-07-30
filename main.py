@@ -33,6 +33,9 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],   # GET, POST, PUT, DELETE...
     allow_headers=["*"],
+    # sin esto, JS cross-origin no puede leer Content-Disposition y las
+    # descargas de PDF caen al nombre fallback del navegador
+    expose_headers=["Content-Disposition"],
 )
 
 
