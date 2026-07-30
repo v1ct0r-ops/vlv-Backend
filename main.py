@@ -14,7 +14,12 @@ import models.ingreso_factura
 import models.rendicion
 import models.empresa
 import models.usuario
-from routers import productos, movimientos, inventario, rendiciones, auth, usuarios
+import models.revendedor
+import models.venta_revendedor
+from routers import (
+    productos, movimientos, inventario, rendiciones, auth, usuarios,
+    revendedores, ventas_revendedor,
+)
 
 # Configuración
 app = FastAPI(title="Inventario de gas")
@@ -28,6 +33,9 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],   # GET, POST, PUT, DELETE...
     allow_headers=["*"],
+    # sin esto, JS cross-origin no puede leer Content-Disposition y las
+    # descargas de PDF caen al nombre fallback del navegador
+    expose_headers=["Content-Disposition"],
 )
 
 
@@ -60,6 +68,8 @@ app.include_router(productos.router)
 app.include_router(movimientos.router)
 app.include_router(inventario.router)
 app.include_router(rendiciones.router)
+app.include_router(revendedores.router)
+app.include_router(ventas_revendedor.router)
 
 @app.get("/", tags=["Home"])
 def home():

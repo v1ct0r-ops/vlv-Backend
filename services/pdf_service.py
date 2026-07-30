@@ -81,10 +81,10 @@ def _tabla_totales(filas, destacado=None):
     return tabla
 
 
-def _bloque_firma(elementos, estilos):
+def _bloque_firma(elementos, estilos, etiqueta_izquierda="Firma chofer"):
     elementos.append(Spacer(1, 22 * mm))
     firma = Table(
-        [["", ""], ["Firma chofer", "Firma responsable"]],
+        [["", ""], [etiqueta_izquierda, "Firma responsable"]],
         colWidths=[70 * mm, 70 * mm],
     )
     firma.setStyle(TableStyle([
@@ -223,6 +223,80 @@ def generar_pdf_rendicion(rendicion: dict) -> bytes:
         ))
 
     _bloque_firma(elementos, estilos)
+    doc.build(elementos)
+    return buffer.getvalue()
+
+
+def generar_pdf_venta_revendedor(venta: dict) -> bytes:
+    """Genera el PDF de la venta mayorista a revendedor (comprobante de respaldo)."""
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer, pagesize=letter,
+        topMargin=18 * mm, bottomMargin=18 * mm,
+        leftMargin=18 * mm, rightMargin=18 * mm,
+        title=f"Venta revendedor N° {venta['id']} - {venta['revendedor']}",
+    )
+    estilos = _estilos()
+    elementos = []
+
+    # Encabezado
+    elementos.append(Paragraph("Venta a Revendedor", estilos["TituloDoc"]))
+    rut_texto = f" &nbsp;|&nbsp; RUT: {venta['revendedor_rut']}" if venta.get("revendedor_rut") else ""
+    elementos.append(Paragraph(
+        f"Folio N° {venta['id']} &nbsp;|&nbsp; Revendedor: <b>{venta['revendedor']}</b>{rut_texto} "
+        f"&nbsp;|&nbsp; Fecha: {a_chile_naive(venta['fecha']).strftime('%d-%m-%Y %H:%M')}",
+        estilos["Subtitulo"],
+    ))
+    elementos.append(Spacer(1, 2 * mm))
+    elementos.append(HRFlowable(width="100%", thickness=1, color=COLOR_PRIMARIO))
+    elementos.append(Spacer(1, 4 * mm))
+
+    # Detalle por formato
+    elementos.append(Paragraph("Detalle de productos", estilos["Seccion"]))
+    data = [["Formato", "Cantidad", "Precio unit.", "Kilos", "Subtotal"]]
+    for linea in venta["lineas"]:
+        data.append([
+            linea["producto"],
+            str(linea["cantidad"]),
+            _formatear_peso(linea["precio_unitario"]),
+            f"{linea['kg']} kg",
+            _formatear_peso(linea["subtotal"]),
+        ])
+    data.append([
+        "TOTAL", "", "",
+        f"{venta['total_kg']} kg",
+        _formatear_peso(venta["subtotal_bruto"]),
+    ])
+    tabla = _tabla_base(data, [55 * mm, 24 * mm, 30 * mm, 28 * mm, 36 * mm])
+    tabla.setStyle(TableStyle([
+        ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+        ("LINEABOVE", (0, -1), (-1, -1), 0.75, COLOR_PRIMARIO),
+    ]))
+    elementos.append(tabla)
+    elementos.append(Spacer(1, 4 * mm))
+
+    # Resumen: descuento comercial antes del desglose tributario.
+    # Los precios incluyen IVA: neto e IVA son desglose informativo del bruto final.
+    elementos.append(Paragraph("Resumen", estilos["Seccion"]))
+    filas = [
+        ("Subtotal", _formatear_peso(venta["subtotal_bruto"])),
+        (
+            f"(-) Descuento ({_formatear_peso(venta['descuento_por_kilo'])}/kg × {venta['total_kg']} kg)",
+            _formatear_peso(venta["descuento_total"]),
+        ),
+        ("Neto", _formatear_peso(venta["neto"])),
+        ("IVA (19%)", _formatear_peso(venta["iva"])),
+        ("TOTAL A PAGAR", _formatear_peso(venta["total_bruto"])),
+    ]
+    elementos.append(_tabla_totales(filas, destacado="TOTAL A PAGAR"))
+
+    if venta["observaciones"]:
+        elementos.append(Spacer(1, 4 * mm))
+        elementos.append(Paragraph(
+            f"<b>Observaciones:</b> {venta['observaciones']}", estilos["Subtitulo"]
+        ))
+
+    _bloque_firma(elementos, estilos, etiqueta_izquierda="Firma revendedor")
     doc.build(elementos)
     return buffer.getvalue()
 
