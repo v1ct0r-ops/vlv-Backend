@@ -10,6 +10,11 @@ un segundo arranque), no hace nada.
 """
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+import os
+import subprocess
+from datetime import datetime
+from config import settings
+from urllib.parse import urlparse
 
 # Tablas raíz que llevan empresa_id. Las tablas hijas (detalles, ventas, ajustes)
 # quedan aisladas por tenant a través de su FK al padre, no necesitan la columna.
@@ -30,6 +35,8 @@ def _tiene_columna(db: Session, tabla: str, columna: str) -> bool:
 
 
 def migrate_add_empresa_id(db: Session, empresa_id: int) -> None:
+    #Intentar migracion de backuip primero
+    crear_snapshot_db(db)
     """Agrega empresa_id a las tablas que aún no la tienen y hace backfill al
     tenant dado. En bases frescas es no-op (la columna ya la creó create_all)."""
     dialecto = db.get_bind().dialect.name
@@ -173,3 +180,43 @@ def _migrar_unique_producto_formato(db: Session) -> None:
             "UNIQUE (empresa_id, formato)"
         ))
     db.commit()
+
+
+#Configuracion para crear un snapshot de la migracion
+def crear_snapshot_db (db: Session) -> str :
+    """Crea un respaldo de la base de datos antes de aplicar migraciones.
+        Si falla el respaldo, aborta para evitar cambios sin copia de seguridad."""
+    fecha = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+    # Crear carpeta de respaldos si no existe
+    os.makedirs("backups", exist_ok=True)
+
+    # Parsea la URL de conexión de SQLAlchemy
+    url = urlparse(settings.DATABASE_URL)
+    nombre_bd = url.path.lstrip("/")
+
+    if "postgres" in url.scheme:
+        archivo_backup = os.path.join ("backups", f"snapshot_{nombre_bd}_{fecha}.sql")
+        "Usar variables definidas en el config.py"
+        env = os.environ.copy()
+        if url.password:
+            env["PGPASSWORD"] = url.password
+
+        comando = [
+            "pg_dump",
+            "-h", url.hostname or "localhost",
+            "-p", str(url.port or 5432),
+            "-U", url.username or "postgres",
+            "-d", nombre_bd,
+            "-f", archivo_backup
+        ]
+
+        retorno = ""
+
+        try:
+            subprocess.run(comando, env=env, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            return f" Backup previo creado con éxito en: {archivo_backup}"
+        except Exception as e:
+            return f" [ABORTADO] Falló el respaldo pre-migración: {e}"
+
+    return " No se realizó snapshot: El motor de base de datos no es PostgreSQL."
