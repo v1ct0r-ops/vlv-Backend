@@ -9,6 +9,12 @@ ENV PYTHONUNBUFFERED=1 \
 # Establecer directorio de trabajo
 WORKDIR /app
 
+# Dependencias del sistema (pg_dump/psql para respaldos y restauración).
+# Va antes de copiar el código para que esta capa quede en caché entre builds.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends postgresql-client && \
+    rm -rf /var/lib/apt/lists/*
+
 # Copiar requirements
 COPY requirements.txt .
 

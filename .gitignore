@@ -41,3 +41,6 @@ logs/
 
 # Docs internos (guías propias, no se comparten en el repo)
 docs/
+
+# Respaldos de BD (pg_dump): contienen datos reales, nunca se suben
+backups/

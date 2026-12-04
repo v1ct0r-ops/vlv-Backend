@@ -13,8 +13,6 @@ DATABASE_URL = os.getenv(
     "postgresql://user:password@db:5432/db"
 )
 
-print(f" Base de datos: {DATABASE_URL}")
-
 # sqlite se usa solo en los tests; postgres es la base real
 if DATABASE_URL.startswith("sqlite"):
     engine = create_engine(
@@ -28,6 +26,9 @@ else:
         pool_size=10,
         max_overflow=20,
     )
+
+# nunca loguear la contraseña: render_as_string la reemplaza por ***
+print(f" Base de datos: {engine.url.render_as_string(hide_password=True)}")
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
