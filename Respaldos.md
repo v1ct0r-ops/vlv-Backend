@@ -16,7 +16,11 @@ Esta guía describe el flujo que cualquier desarrollador debe seguir para genera
 ### Paso 1: Generar un snapshot preventivo
 Ejecuta el comando para crear una copia de seguridad del estado actual de la base de datos. El archivo `.sql` se guardará automáticamente en el directorio `backups/`:
 
-`docker exec -it vlv_api_fastapi python -c "from core.database import SessionLocal; from core.migrate import crear_snapshot_db; print(crear_snapshot_db(SessionLocal()))"`
+`docker exec -it vlv_api_fastapi python -c "from core.migrate import crear_snapshot_db; print(crear_snapshot_db())"`
+
+> Además, al arrancar la API se genera un respaldo automático **solo si hay migraciones pendientes** en `core/migrate.py`. Si ese respaldo falla (por ejemplo, la imagen no tiene `pg_dump` porque no se reconstruyó con `--build`), la API no arranca, para no migrar sin copia de seguridad.
+>
+> La carpeta `backups/` está en `.gitignore`: los respaldos contienen datos reales (usuarios, hashes, ventas) y **nunca** deben subirse al repositorio.
 
 ---
 

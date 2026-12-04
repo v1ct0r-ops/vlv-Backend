@@ -2,7 +2,10 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from core.database import Base, engine, SessionLocal
 from core.seed import seed_productos, seed_empresa_admin
-from core.migrate import migrate_add_empresa_id, migrate_add_chofer_id, migrate_add_columnas_vales
+from core.migrate import (
+    migrate_add_empresa_id, migrate_add_chofer_id, migrate_add_columnas_vales,
+    hay_migraciones_pendientes, crear_snapshot_db,
+)
 from core.limiter import limiter
 from fastapi.middleware.cors import  CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
@@ -55,6 +58,10 @@ Base.metadata.create_all(bind=engine)
 # 2) migrar: agrega empresa_id a tablas viejas y hace backfill al tenant 1
 # 3) recién ahora sembrar productos (necesitan empresa_id)
 with SessionLocal() as db:
+    # 0) respaldo previo SOLO si hay algo que migrar. Si el respaldo falla,
+    #    crear_snapshot_db lanza y la app no arranca: nunca se migra sin copia.
+    if hay_migraciones_pendientes(db):
+        print(f" Backup previo a migración: {crear_snapshot_db()}")
     empresa = seed_empresa_admin(db)
     migrate_add_empresa_id(db, empresa.id)
     migrate_add_chofer_id(db)

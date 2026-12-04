@@ -10,7 +10,7 @@ class Usuario(Base):
 
     id = Column(Integer, primary_key=True, index=True)
 
-    email = Column(String(255), nullable=False, index=True, unique=True)
+    email = Column(String(255), nullable=False, index=True)
     # NUNCA se guarda la contraseña en claro. Solo el hash bcrypt (~60 chars).
     hashed_password = Column(String(255), nullable=False)
 
