@@ -10,6 +10,11 @@ un segundo arranque), no hace nada.
 """
 from sqlalchemy import text
 from sqlalchemy.orm import Session
+from sqlalchemy.engine import make_url
+import os
+import subprocess
+from datetime import datetime
+from config import settings
 
 # Tablas raíz que llevan empresa_id. Las tablas hijas (detalles, ventas, ajustes)
 # quedan aisladas por tenant a través de su FK al padre, no necesitan la columna.
@@ -83,6 +88,13 @@ def migrate_add_chofer_id(db: Session) -> None:
     print(" Migración: rendiciones.chofer_id agregada (FK usuarios, nullable).")
 
 
+_COLUMNAS_VALES = [
+    ("productos", "descuento_vale"),
+    ("rendiciones", "total_vales"),
+    ("rendiciones", "total_descuento_vales"),
+]
+
+
 def migrate_add_columnas_vales(db: Session) -> None:
     """Agrega las columnas nuevas de vales de gas si faltan.
 
@@ -94,13 +106,8 @@ def migrate_add_columnas_vales(db: Session) -> None:
     - rendiciones.total_vales
     - rendiciones.total_descuento_vales
     """
-    columnas = [
-        ("productos", "descuento_vale"),
-        ("rendiciones", "total_vales"),
-        ("rendiciones", "total_descuento_vales"),
-    ]
     hubo_cambios = False
-    for tabla, columna in columnas:
+    for tabla, columna in _COLUMNAS_VALES:
         if _tiene_columna(db, tabla, columna):
             continue
         db.execute(text(
@@ -173,3 +180,80 @@ def _migrar_unique_producto_formato(db: Session) -> None:
             "UNIQUE (empresa_id, formato)"
         ))
     db.commit()
+
+
+def hay_migraciones_pendientes(db: Session) -> bool:
+    """True si alguna migración de este módulo todavía tiene algo que aplicar.
+
+    Permite respaldar la BD solo cuando de verdad se va a ALTERar algo, y no en
+    cada arranque (con --reload o varios workers eso llenaría backups/)."""
+    if any(not _tiene_columna(db, tabla, "empresa_id") for tabla in TABLAS):
+        return True
+    if not _tiene_columna(db, "rendiciones", "chofer_id"):
+        return True
+    if any(not _tiene_columna(db, tabla, columna) for tabla, columna in _COLUMNAS_VALES):
+        return True
+
+    # el resto de las migraciones solo aplica en postgres
+    if db.get_bind().dialect.name != "postgresql":
+        return False
+    if _existe_constraint(db, "productos_formato_key"):
+        return True
+    if not _existe_constraint(db, "uq_producto_empresa_formato"):
+        return True
+    q = text(
+        "SELECT data_type FROM information_schema.columns "
+        "WHERE table_name = :t AND column_name = :c"
+    )
+    for tabla, columna in _COLUMNAS_FECHA:
+        fila = db.execute(q, {"t": tabla, "c": columna}).first()
+        if fila is not None and fila[0] != "timestamp with time zone":
+            return True
+    return False
+
+
+def crear_snapshot_db() -> str:
+    """Respalda la BD con pg_dump en backups/ y devuelve la ruta del archivo.
+
+    Lanza RuntimeError si el respaldo falla (pg_dump no instalado, credenciales,
+    etc.) para que quien llama aborte en vez de migrar sin copia de seguridad.
+    Si el motor no es postgres (sqlite en tests) no hay nada que respaldar y
+    devuelve "".
+    """
+    url = make_url(settings.DATABASE_URL)
+    if not url.drivername.startswith("postgres"):
+        return ""
+
+    os.makedirs("backups", exist_ok=True)
+    fecha = datetime.now().strftime("%Y%m%d_%H%M%S")
+    archivo_backup = os.path.join("backups", f"snapshot_{url.database}_{fecha}.sql")
+
+    # la clave va por variable de entorno, no por argumento (no queda en `ps`)
+    env = os.environ.copy()
+    if url.password:
+        env["PGPASSWORD"] = url.password
+
+    comando = [
+        "pg_dump",
+        "-h", url.host or "localhost",
+        "-p", str(url.port or 5432),
+        "-U", url.username or "postgres",
+        "-d", url.database,
+        "-f", archivo_backup,
+    ]
+
+    try:
+        subprocess.run(comando, env=env, check=True, capture_output=True)
+    except FileNotFoundError:
+        raise RuntimeError(
+            "pg_dump no está instalado. En Docker: reconstruir la imagen "
+            "(docker-compose up -d --build)."
+        )
+    except subprocess.CalledProcessError as e:
+        # no dejar un respaldo a medias que después parezca válido
+        if os.path.exists(archivo_backup):
+            os.remove(archivo_backup)
+        detalle = e.stderr.decode("utf-8", errors="replace").strip()
+        raise RuntimeError(f"pg_dump falló: {detalle}")
+
+    return archivo_backup
